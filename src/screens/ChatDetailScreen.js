@@ -36,7 +36,9 @@ export default function ChatDetailScreen({ route, navigation }) {
   const sport = routeSport || activeSport;
   const [chatId, setChatId] = useState(initialChatId || null);
   const [messages, setMessages] = useState([]);
-  const [loading, setLoading] = useState(Boolean(initialChatId));
+  const [loading, setLoading] = useState(true);
+  const [resolving, setResolving] = useState(!initialChatId);
+  const [refPosts, setRefPosts] = useState({}); // Court Board posts replied to, by id
   const [text, setText] = useState('');
   const listRef = useRef(null);
   const myUidRef = useRef(null);
@@ -162,22 +164,61 @@ export default function ChatDetailScreen({ route, navigation }) {
 
   function submitReport() {
     if (!reportReason) return;
+    api.reportUser({ userId: player.id, reason: reportReason });
     setReportStep(2);
     setTimeout(closeMenu, 2000);
   }
+
+  // Opened without a thread id (from a profile, My Hits, a community…): there
+  // is one chat per person, so pick up the existing one instead of showing an
+  // empty thread next to the real one.
+  useEffect(() => {
+    if (initialChatId) return;
+    let active = true;
+    api.findConversationWith(player.id).then((id) => {
+      if (!active) return;
+      if (id) setChatId((cur) => cur || id);
+      setResolving(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialChatId, player.id]);
+
+  // Older "I'm in" replies only carried the time and court. Look the posts up
+  // so the card can say what was posted and when.
+  useEffect(() => {
+    const missing = messages
+      .filter((m) => m.kind === 'court_ref' && m.meta?.postId && !m.meta.text && !(m.meta.postId in refPosts))
+      .map((m) => m.meta.postId);
+    if (!missing.length) return;
+    let active = true;
+    api.getCourtPostsByIds(missing).then((found) => {
+      if (!active) return;
+      setRefPosts((prev) => {
+        const next = { ...prev };
+        for (const id of missing) next[id] = found[id] || null;
+        return next;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [messages, refPosts]);
 
   // Load history + subscribe to realtime inserts for this conversation.
   useEffect(() => {
     let active = true;
     if (!chatId) {
-      setLoading(false);
+      if (!resolving) setLoading(false);
       return;
     }
     (async () => {
       setLoading(true);
       const data = await api.getMessages(chatId);
       if (active) {
-        setMessages(data);
+        // Keep anything typed while the thread was still being found.
+        setMessages((prev) => [...data, ...prev.filter((m) => m.pending && !data.some((d) => d.text === m.text && d.fromMe))]);
         setLoading(false);
       }
       api.markConversationRead(chatId);
@@ -202,7 +243,19 @@ export default function ChatDetailScreen({ route, navigation }) {
           }
         }
 
-        return [...prev, { id: m.id, text: m.body, fromMe: mine, time: formatTime(m.created_at) }];
+        // Carry kind + meta so a hit card or Court Board reply arriving live
+        // renders as a card, not as a plain text bubble.
+        return [
+          ...prev,
+          {
+            id: m.id,
+            text: m.body,
+            fromMe: mine,
+            time: formatTime(m.created_at),
+            kind: m.kind || 'text',
+            meta: m.meta || null,
+          },
+        ];
       });
       api.markConversationRead(chatId);
     });
@@ -210,7 +263,7 @@ export default function ChatDetailScreen({ route, navigation }) {
       active = false;
       unsub();
     };
-  }, [chatId]);
+  }, [chatId, resolving]);
 
   async function send() {
     const body = text.trim();
@@ -306,6 +359,7 @@ export default function ChatDetailScreen({ route, navigation }) {
           renderItem={({ item }) => (
             <MessageRow
               msg={item}
+              refPost={item.kind === 'court_ref' ? refPosts[item.meta?.postId] : null}
               onRespondToHit={respondToHit}
               onChangeHit={(meta) => setRescheduling(meta)}
             />
@@ -454,16 +508,27 @@ function ChatSheetRow({ icon, label, onPress, destructive }) {
 
 // Picks how a row renders. Every interaction between two people lands in the
 // thread as one of these, so nothing happens "invisibly" elsewhere.
-function MessageRow({ msg, onRespondToHit, onChangeHit }) {
+function MessageRow({ msg, refPost, onRespondToHit, onChangeHit }) {
   if (msg.kind === 'system') return <SystemNote msg={msg} />;
   if (msg.kind === 'hit')
     return <HitCard msg={msg} onRespond={onRespondToHit} onChange={onChangeHit} />;
-  return <Bubble msg={msg} />;
+  return <Bubble msg={msg} refPost={refPost} />;
 }
 
-function Bubble({ msg }) {
+// "Posted Nov 3"
+function postedLabel(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return `Posted ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+}
+
+function Bubble({ msg, refPost }) {
   const me = msg.fromMe;
   const ref = msg.kind === 'court_ref' ? msg.meta : null;
+  // The reply was to the other person's post when it's mine, and to my own
+  // post when it's theirs — say so, since "I'm in" alone doesn't.
+  const refText = ref ? ref.text || refPost?.text : null;
+  const refPosted = ref ? postedLabel(ref.postedAt || refPost?.createdAt) : '';
   return (
     <View style={[styles.bubbleRow, { justifyContent: me ? 'flex-end' : 'flex-start' }]}>
       <View style={{ maxWidth: '80%', alignItems: me ? 'flex-end' : 'flex-start' }}>
@@ -473,11 +538,20 @@ function Bubble({ msg }) {
           <View style={[styles.refCard, me ? styles.refCardMe : styles.refCardThem]}>
             <View style={styles.refHead}>
               <Ionicons name="megaphone-outline" size={12} color={colors.slate500} />
-              <Text style={styles.refHeadText}>Court Board post</Text>
+              <Text style={styles.refHeadText}>
+                {[me ? 'Their Court Board post' : 'Your Court Board post', refPosted]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
             </View>
             <Text style={styles.refTitle} numberOfLines={1}>
               {[ref.when, ref.court].filter(Boolean).join(' · ') || 'Looking to play'}
             </Text>
+            {refText ? (
+              <Text style={styles.refBody} numberOfLines={3}>
+                {refText}
+              </Text>
+            ) : null}
           </View>
         ) : null}
         <View style={[styles.bubble, me ? styles.bubbleMe : styles.bubbleThem]}>
@@ -640,6 +714,7 @@ const styles = StyleSheet.create({
   refHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   refHeadText: { fontFamily: fonts.bodyMedium, fontSize: 10, color: colors.slate500 },
   refTitle: { fontFamily: fonts.bodySemiBold, fontSize: 12.5, color: colors.navy, marginTop: 2 },
+  refBody: { fontFamily: fonts.body, fontSize: 12, lineHeight: 16, color: colors.slate600, marginTop: 2 },
 
   // Quiet centred line for events (accepted, declined, cancelled).
   systemRow: { alignItems: 'center', paddingVertical: spacing.sm },

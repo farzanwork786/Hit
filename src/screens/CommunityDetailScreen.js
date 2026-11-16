@@ -158,7 +158,7 @@ export default function CommunityDetailScreen({ route, navigation }) {
               }
               onMessageMember={(m) =>
                 m.id !== 'me' &&
-                navigation.navigate('ChatDetail', { player: m, isRequest: true })
+                navigation.navigate('ChatDetail', { player: m })
               }
             />
           }

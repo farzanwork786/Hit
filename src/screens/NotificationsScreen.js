@@ -65,9 +65,9 @@ export default function NotificationsScreen({ navigation }) {
             item={item}
             onPress={async () => {
               markRead(item.id);
-              if (item.type === 'message' && item.player) {
-                const conv = await api.getOrCreateConversation(item.player.id);
-                navigation.navigate('ChatDetail', { player: item.player, chatId: conv?.id || undefined, isRequest: !conv?.id });
+              if ((item.type === 'message' || item.type === 'hit') && item.player) {
+                // The chat screen finds the existing thread with this person.
+                navigation.navigate('ChatDetail', { player: item.player });
               } else if (item.player) {
                 navigation.navigate('PlayerProfile', { player: item.player });
               }

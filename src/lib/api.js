@@ -516,7 +516,7 @@ export async function getConversations() {
       const otherByConv = {};
       for (const o of others || []) otherByConv[o.conversation_id] = o.profiles;
 
-      const chats = convIds
+      const all = convIds
         .map((cid) => {
           const last = lastByConv[cid];
           const lastReadAt = readByConv[cid];
@@ -536,14 +536,53 @@ export async function getConversations() {
         })
         .filter((c) => c.player)
         .sort((a, b) => (a._sortAt < b._sortAt ? 1 : -1));
+
+      // One row per person. If two threads with the same player ever exist,
+      // the most recently active one wins.
+      const seen = new Set();
+      const chats = [];
+      for (const c of all) {
+        if (seen.has(c.player.id)) continue;
+        seen.add(c.player.id);
+        chats.push(c);
+      }
       return { data: chats };
     },
   });
 }
 
+// The existing thread with this person, whatever sport it was started under.
+// Returns null when there isn't one (or we can't tell).
+export async function findConversationWith(otherId) {
+  if (!shouldTryLive() || !otherId) return null;
+  try {
+    // RLS only returns rows from conversations I'm part of.
+    const { data, error } = await supabase
+      .from('conversation_participants')
+      .select('conversation_id')
+      .eq('user_id', otherId);
+    if (error || !data?.length) return null;
+    const ids = data.map((r) => r.conversation_id);
+    if (ids.length === 1) return ids[0];
+    const { data: last } = await supabase
+      .from('messages')
+      .select('conversation_id')
+      .in('conversation_id', ids)
+      .order('created_at', { ascending: false })
+      .limit(1);
+    return last?.[0]?.conversation_id || ids[0];
+  } catch (e) {
+    return null;
+  }
+}
+
 export async function getOrCreateConversation(otherId, sport = null) {
   if (!shouldTryLive()) return { ok: true, demo: true, id: null };
   try {
+    // There is one thread per person — reuse it rather than starting a second
+    // one because the sport differs.
+    const existing = await findConversationWith(otherId);
+    if (existing) return { ok: true, id: existing };
     const { data, error } = await supabase.rpc('get_or_create_conversation', {
       other: otherId,
       in_sport: sport,
@@ -688,6 +727,7 @@ export async function getCourtPosts({ sport, lat = null, lng = null, maxDistance
         likes: p.likes || 0,
         comments: p.comments || 0,
         timeAgo: timeAgo(p.created_at),
+        createdAt: p.created_at,
       };
     });
 
@@ -706,6 +746,27 @@ export async function getCourtPosts({ sport, lat = null, lng = null, maxDistance
   } catch (e) {
     markUnreachable();
     return demoOnly(mockData);
+  }
+}
+
+// Look up posts by id (including ones too old for the board), keyed by id.
+// Used to show what a reply or a joined session was actually about.
+export async function getCourtPostsByIds(ids = []) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!shouldTryLive() || !unique.length) return {};
+  try {
+    const { data, error } = await supabase
+      .from('court_posts')
+      .select('id,court,city,when_text,body,created_at')
+      .in('id', unique);
+    if (error) return {};
+    const out = {};
+    for (const p of data || []) {
+      out[p.id] = { court: p.court, city: p.city, when: p.when_text, text: p.body, createdAt: p.created_at };
+    }
+    return out;
+  } catch (e) {
+    return {};
   }
 }
 
@@ -1181,6 +1242,8 @@ export async function joinCourtPost(post, message = "I'm in") {
           court: post.court,
           city: post.city,
           when: post.when,
+          text: post.text ?? null,
+          postedAt: post.createdAt ?? null,
           sport: post.sport,
           hitId: hit?.id ?? null,
         },
@@ -1236,10 +1299,21 @@ export async function getMyHits() {
     const now = Date.now();
     const out = { upcoming: [], pending: [], past: [] };
 
+    // Sessions joined from the board have no exact date — the post only says
+    // something like "4:30 PM". Show that, and stop calling them upcoming once
+    // the post itself has aged off the board.
+    const postsById = await getCourtPostsByIds((data || []).map((r) => r.court_post_id));
+    const staleMs = COURT_POST_MAX_AGE_DAYS * 86400000;
+
     for (const r of data || []) {
       const mine = r.proposer_id === uid;
       const other = dbProfileToApp(mine ? r.invitee : r.proposer, []);
-      const at = r.scheduled_at ? new Date(r.scheduled_at).getTime() : null;
+      const post = r.court_post_id ? postsById[r.court_post_id] : null;
+      let at = r.scheduled_at ? new Date(r.scheduled_at).getTime() : null;
+      if (at == null && r.court_post_id) {
+        const posted = new Date(post?.createdAt || r.created_at).getTime();
+        if (now - posted > staleMs) at = posted;
+      }
       const hit = {
         id: r.id,
         status: r.status,
@@ -1247,7 +1321,7 @@ export async function getMyHits() {
         court: r.court,
         city: r.city,
         scheduledAt: r.scheduled_at,
-        whenText: r.scheduled_at ? whenLabel(r.scheduled_at) : null,
+        whenText: r.scheduled_at ? whenLabel(r.scheduled_at) : post?.when || null,
         note: r.note,
         courtPostId: r.court_post_id,
         iProposed: mine,
@@ -1419,6 +1493,8 @@ export default {
   getFriends,
   getConversations,
   getOrCreateConversation,
+  findConversationWith,
+  getCourtPostsByIds,
   getMessages,
   sendMessage,
   markConversationRead,

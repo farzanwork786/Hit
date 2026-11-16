@@ -40,7 +40,6 @@ export default function MessagesScreen({ navigation }) {
     navigation.navigate('ChatDetail', {
       player: request.player,
       chatId: conv?.id || undefined,
-      isRequest: !conv?.id,
       sport: request.sport || sport,
     });
   }
@@ -62,11 +61,12 @@ export default function MessagesScreen({ navigation }) {
   const pendingFromIds = new Set(
     pendingRequests.filter((r) => r.player).map((r) => r.player.id)
   );
+  // Chats are one per person, not one per sport, so the sport toggle doesn't
+  // hide them — a hidden thread is how people end up starting a second one.
   const visibleChats = chats.filter(
     (c) =>
       c.player &&
       !isBlocked(c.player.id) &&
-      matchesSport(c) &&
       !pendingFromIds.has(c.player.id)
   );
 
