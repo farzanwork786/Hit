@@ -93,7 +93,9 @@ function Caret() {
   );
 }
 
-export default function FirstRunGuide({ enabled = true }) {
+// `onDone` runs once the guide is finished or skipped (not when it was
+// already seen), so the next step — meeting players nearby — can follow it.
+export default function FirstRunGuide({ enabled = true, onDone }) {
   const [visible, setVisible] = useState(false);
   const [step, setStep] = useState(0);
 
@@ -120,6 +122,7 @@ export default function FirstRunGuide({ enabled = true }) {
     } catch (e) {
       // Worst case it shows once more; not worth surfacing.
     }
+    onDone?.();
   }
 
   async function invite() {

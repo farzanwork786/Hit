@@ -20,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Slider from '@react-native-community/slider';
 
 import PlayerCard from '../components/PlayerCard';
+import PlayersNearYou from '../components/PlayersNearYou';
 import SportToggle from '../components/SportToggle';
 import { LevelGuideModal } from '../components/RatingSelector';
 import { LocationChip, LocationPickerModal } from '../components/LocationPicker';
@@ -27,9 +28,10 @@ import { IconButton, EmptyState } from '../components/ui';
 import { isBlocked } from '../lib/mockData';
 import { APP_STORE_URL, withAppLink } from '../lib/appLinks';
 import * as api from '../lib/api';
-import { SPORTS, filterRangesFor, matchesRange } from '../lib/ratings';
+import { SPORTS, filterRangesFor, matchesRange, ratingValue } from '../lib/ratings';
 import { useSport } from '../context/SportContext';
 import { useLocation } from '../context/LocationContext';
+import { useAuth } from '../context/AuthContext';
 import { colors, fonts, spacing, radius, shadow } from '../theme';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -86,6 +88,16 @@ export default function BrowseScreen({ navigation }) {
     return unsub;
   }, [navigation, load]);
 
+  // "Players near you" stays at the top until the user has sent their first
+  // play request or message. Assume done until checked, so it never flashes.
+  const { profile } = useAuth();
+  const [firstMoveDone, setFirstMoveDone] = useState(true);
+  useEffect(() => {
+    const check = () => api.hasMadeFirstMove().then(setFirstMoveDone).catch(() => {});
+    check();
+    return navigation.addListener('focus', check);
+  }, [navigation]);
+
   // Reset sport-specific filters when switching sport.
   useEffect(() => {
     setFilters((f) => ({ ...f, rangeId: 'all' }));
@@ -107,6 +119,13 @@ export default function BrowseScreen({ navigation }) {
       return true;
     });
   }, [rawPlayers, filters.rangeId, sport]);
+
+  // Same sport, closest, similar level — out of the players already loaded.
+  const myRating = ratingValue(profile, sport);
+  const firstMovePicks = useMemo(() => {
+    if (firstMoveDone || profile?.isCommunity || !activeCoords) return [];
+    return api.pickBestMatches(filtered, { sport, myRating });
+  }, [firstMoveDone, profile?.isCommunity, activeCoords, filtered, sport, myRating]);
 
   function inviteFriend() {
     Share.share({
@@ -182,10 +201,20 @@ export default function BrowseScreen({ navigation }) {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           !loading && filtered.length > 0 ? (
-            <Text style={styles.resultCount}>
-              {filtered.length} {SPORTS[sport].label.toLowerCase()}{' '}
-              {filtered.length === 1 ? 'player' : 'players'} found
-            </Text>
+            <>
+              {firstMovePicks.length > 0 ? (
+                <PlayersNearYou
+                  players={firstMovePicks}
+                  sport={sport}
+                  title="Make your first move"
+                  onOpenPlayer={(p) => navigation.navigate('PlayerProfile', { player: p })}
+                />
+              ) : null}
+              <Text style={styles.resultCount}>
+                {filtered.length} {SPORTS[sport].label.toLowerCase()}{' '}
+                {filtered.length === 1 ? 'player' : 'players'} found
+              </Text>
+            </>
           ) : null
         }
         ListEmptyComponent={

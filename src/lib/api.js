@@ -15,6 +15,7 @@
 // where `rating` is the self-reported Skill Level or null when not set).
 
 import * as Location from 'expo-location';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   supabase,
   isSupabaseConfigured,
@@ -379,11 +380,112 @@ export async function browsePlayers({ sport, lat, lng, radius = 25, min = null, 
   }
 }
 
+// ---------------------------------------------------------------------------
+// Suggested players ("Players near you" / "Try someone else")
+// ---------------------------------------------------------------------------
+// Best matches first: close by, a similar level, and a real photo.
+function matchScore(p, sport, myRating) {
+  const dist = p.distance ?? 15; // hidden distance counts as middling
+  const r = p.sports?.[sport]?.[SPORTS[sport]?.ratingKey] ?? null;
+  const gap = myRating != null && r != null ? Math.abs(r - myRating) : 1;
+  return dist + gap * 6 + (p.avatar ? 0 : 3);
+}
+
+// Pick the `count` best matches out of a list of players.
+export function pickBestMatches(players = [], { sport, myRating = null, excludeIds = [], count = 3 } = {}) {
+  const skip = new Set(excludeIds.filter(Boolean));
+  return players
+    .filter((p) => p?.id && !skip.has(p.id))
+    .map((p) => ({ p, s: matchScore(p, sport, myRating) }))
+    .sort((a, b) => a.s - b.s)
+    .slice(0, count)
+    .map((x) => x.p);
+}
+
+// Specific players (e.g. the ones the server suggested when a request went
+// unanswered), with their sports, in the order given.
+export async function getPlayersByIds(ids = []) {
+  const wanted = ids.filter(Boolean);
+  if (!wanted.length) return [];
+  const rows = await readList({
+    mockData: () => mock.players.filter((p) => wanted.includes(p.id)),
+    live: async () => {
+      const [{ data, error }, { data: sportsRows }] = await Promise.all([
+        supabase.from('profiles').select(PROFILE_COLS).in('id', wanted),
+        supabase.from('player_sports').select('user_id,sport,rating,style').in('user_id', wanted),
+      ]);
+      if (error) return { data, error };
+      return {
+        data: (data || []).map((row) =>
+          dbProfileToApp(row, (sportsRows || []).filter((s) => s.user_id === row.id))
+        ),
+      };
+    },
+  });
+  return wanted.map((id) => rows.find((p) => p.id === id)).filter(Boolean);
+}
+
+// Up to 3 good players to say hi to: given ids win; otherwise the nearest
+// players in this sport at a similar level, minus anyone already asked.
+export async function suggestPlayers({ sport, lat = null, lng = null, myRating = null, playerIds = [], excludeIds = [] }) {
+  if (playerIds?.length) return getPlayersByIds(playerIds);
+  if (lat == null || lng == null) return [];
+  const [nearby, asked] = await Promise.all([
+    browsePlayers({ sport, lat, lng, radius: 25 }),
+    getMyOutgoingRequests(),
+  ]);
+  return pickBestMatches(nearby, {
+    sport,
+    myRating,
+    excludeIds: [...excludeIds, ...asked.map((r) => r.toUserId)],
+  });
+}
+
+// ---------------------------------------------------------------------------
+// First move — has this user ever sent a play request or a message?
+// Remembered on the device once true, so it's only looked up until then.
+// ---------------------------------------------------------------------------
+const FIRST_MOVE_KEY = 'hit.firstMove.v1';
+
+async function firstMoveKey() {
+  return `${FIRST_MOVE_KEY}.${(await currentUid()) || 'demo'}`;
+}
+
+export async function markFirstMoveDone() {
+  try {
+    await AsyncStorage.setItem(await firstMoveKey(), '1');
+  } catch {
+    /* worst case the card shows once more */
+  }
+}
+
+export async function hasMadeFirstMove() {
+  try {
+    if (await AsyncStorage.getItem(await firstMoveKey())) return true;
+  } catch {
+    /* fall through to the server */
+  }
+  if (!shouldTryLive()) return false;
+  try {
+    const uid = await currentUid();
+    if (!uid) return false;
+    const [{ data: reqs }, { data: msgs }] = await Promise.all([
+      supabase.from('match_requests').select('id').eq('from_user', uid).limit(1),
+      supabase.from('messages').select('id').eq('sender_id', uid).limit(1),
+    ]);
+    const done = (reqs?.length || 0) + (msgs?.length || 0) > 0;
+    if (done) await markFirstMoveDone();
+    return done;
+  } catch {
+    return false;
+  }
+}
+
 // ===========================================================================
 // MATCH REQUESTS  +  FRIENDS
 // ===========================================================================
 export async function sendMatchRequest(toUserId, message, sport = null) {
-  return write(async () => {
+  const res = await write(async () => {
     const uid = await currentUid();
     return supabase
       .from('match_requests')
@@ -391,6 +493,38 @@ export async function sendMatchRequest(toUserId, message, sport = null) {
         { from_user: uid, to_user: toUserId, message, sport, status: 'pending' },
         { onConflict: 'from_user,to_user' }
       );
+  });
+  if (res.ok) markFirstMoveDone();
+  return res;
+}
+
+// The one-tap ask used by "Players near you" and "Try someone else".
+export function quickHitMessage(player) {
+  const first = (player?.name || '').trim().split(' ')[0];
+  return `Hey${first ? ` ${first}` : ''}! Want to hit this week?`;
+}
+
+// Requests I've sent, newest first: [{ toUserId, status, sport, createdAt }].
+export async function getMyOutgoingRequests() {
+  return readList({
+    mockData: () => [],
+    live: async () => {
+      const uid = await currentUid();
+      const { data, error } = await supabase
+        .from('match_requests')
+        .select('to_user,status,sport,created_at')
+        .eq('from_user', uid)
+        .order('created_at', { ascending: false });
+      if (error) return { data, error };
+      return {
+        data: (data || []).map((r) => ({
+          toUserId: r.to_user,
+          status: r.status,
+          sport: r.sport ?? null,
+          createdAt: r.created_at,
+        })),
+      };
+    },
   });
 }
 
@@ -632,7 +766,7 @@ export async function getMessages(conversationId) {
 // proposal, or a system event; `body` is always set so conversation previews
 // and push notifications have readable text regardless of kind.
 export async function sendMessage(conversationId, body, { kind = 'text', meta = null } = {}) {
-  return write(async () => {
+  const res = await write(async () => {
     const uid = await currentUid();
     return supabase.from('messages').insert({
       conversation_id: conversationId,
@@ -642,6 +776,8 @@ export async function sendMessage(conversationId, body, { kind = 'text', meta = 
       meta,
     });
   });
+  if (res.ok) markFirstMoveDone();
+  return res;
 }
 
 export async function markConversationRead(conversationId) {
@@ -1486,7 +1622,14 @@ export default {
   getProfile,
   saveProfile,
   browsePlayers,
+  pickBestMatches,
+  getPlayersByIds,
+  suggestPlayers,
+  hasMadeFirstMove,
+  markFirstMoveDone,
   sendMatchRequest,
+  quickHitMessage,
+  getMyOutgoingRequests,
   getIncomingRequests,
   acceptRequest,
   acceptRequestFrom,

@@ -22,6 +22,7 @@ import ChatDetailScreen from '../screens/ChatDetailScreen';
 import EditProfileScreen from '../screens/EditProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
+import SuggestedPlayersScreen from '../screens/SuggestedPlayersScreen';
 import TermsScreen from '../screens/TermsScreen';
 import PrivacyPolicyScreen from '../screens/PrivacyPolicyScreen';
 
@@ -84,6 +85,11 @@ export default function RootNavigator() {
             />
             <Stack.Screen name="Settings" component={SettingsScreen} />
             <Stack.Screen name="Notifications" component={NotificationsScreen} />
+            <Stack.Screen
+              name="SuggestedPlayers"
+              component={SuggestedPlayersScreen}
+              options={{ animation: 'slide_from_bottom' }}
+            />
             <Stack.Screen name="Terms" component={TermsScreen} />
             <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
           </Stack.Group>
