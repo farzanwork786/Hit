@@ -29,6 +29,22 @@ import PrivacyPolicyScreen from '../screens/PrivacyPolicyScreen';
 
 const Stack = createNativeStackNavigator();
 
+// Deep links. hit://community/<id> opens that community's page, on top of the
+// main tabs so Back still works. Court-sign QR codes point at a web page
+// (docs/eastbay/) that tries this link first and falls back to the App Store.
+// Signed-out users have no CommunityDetail route, so the link is ignored and
+// they land on onboarding as usual.
+const linking = {
+  prefixes: ['hit://'],
+  config: {
+    initialRouteName: 'Main',
+    screens: {
+      Main: '',
+      CommunityDetail: 'community/:communityId',
+    },
+  },
+};
+
 const navTheme = {
   ...DefaultTheme,
   colors: { ...DefaultTheme.colors, background: colors.bg, primary: colors.blue },
@@ -54,7 +70,7 @@ export default function RootNavigator() {
   else if (onboarding.ageVerified && onboarding.accountType) onboardingInitial = 'Registration';
 
   return (
-    <NavigationContainer ref={navigationRef} theme={navTheme}>
+    <NavigationContainer ref={navigationRef} theme={navTheme} linking={linking}>
       <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         {!isAuthenticated ? (
           <Stack.Group>
