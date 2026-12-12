@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import * as api from '../lib/api';
 import { notifyMessage, scheduleHitReminder, cancelHitReminder } from '../lib/notifications';
@@ -30,6 +31,11 @@ import { SPORTS } from '../lib/ratings';
 import AskToHitSheet from '../components/AskToHitSheet';
 import { sessionType } from '../lib/sessionTypes';
 import { colors, fonts, spacing, radius } from '../theme';
+
+// The "Ready to get on court?" prompt appears once a chat has this many
+// typed messages from both people and no hit yet — once per chat.
+const HIT_NUDGE_AFTER = 3;
+const HIT_NUDGE_KEY = 'hit.hitNudge.v1';
 
 export default function ChatDetailScreen({ route, navigation }) {
   const { player, chatId: initialChatId, isRequest, sport: routeSport } = route.params;
@@ -138,6 +144,38 @@ export default function ChatDetailScreen({ route, navigation }) {
       excludeIds: [player.id],
       subtitle: `While you wait for ${firstName(player, 'them')}, here are other ${SPORTS[s].label.toLowerCase()} players near you.`,
     });
+  }
+
+  // A chat that's going back and forth but has no hit yet gets one light
+  // "Ready to get on court?" prompt. Shown once per chat, ever.
+  const [hitNudge, setHitNudge] = useState(false);
+  const nudgeCheckedRef = useRef(false);
+  useEffect(() => {
+    if (nudgeCheckedRef.current || !chatId || loading) return;
+    const real = messages.filter((m) => !m.pending && (m.kind || 'text') === 'text');
+    const both = real.some((m) => m.fromMe) && real.some((m) => !m.fromMe);
+    if (real.length < HIT_NUDGE_AFTER || !both) return;
+    if (messages.some((m) => m.kind === 'hit' || m.meta?.hitId)) {
+      nudgeCheckedRef.current = true;
+      return;
+    }
+    nudgeCheckedRef.current = true;
+    const key = `${HIT_NUDGE_KEY}.${chatId}`;
+    (async () => {
+      try {
+        if (await AsyncStorage.getItem(key)) return;
+        if (await api.hasHitWith(player.id)) return;
+        await AsyncStorage.setItem(key, '1');
+        setHitNudge(true);
+      } catch {
+        // Never worth an error — just don't show it.
+      }
+    })();
+  }, [messages, chatId, loading, player.id]);
+
+  function openHitFromNudge() {
+    setHitNudge(false);
+    setAskOpen(true);
   }
 
   // Resolve the signed-in user's id once so realtime inserts can be attributed
@@ -417,6 +455,26 @@ export default function ChatDetailScreen({ route, navigation }) {
             )
           }
         />
+
+        {hitNudge ? (
+          <View style={styles.nudge}>
+            <View style={styles.nudgeIcon}>
+              <Ionicons name="calendar-outline" size={18} color={colors.blue} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.nudgeTitle}>Ready to get on court?</Text>
+              <Text style={styles.nudgeBody}>
+                Pick a time and court — {firstName(player, 'they')} can say yes in one tap.
+              </Text>
+            </View>
+            <Pressable onPress={openHitFromNudge} style={styles.nudgeBtn} hitSlop={4}>
+              <Text style={styles.nudgeBtnText}>Propose a hit</Text>
+            </Pressable>
+            <Pressable onPress={() => setHitNudge(false)} hitSlop={10} style={styles.nudgeClose}>
+              <Ionicons name="close" size={16} color={colors.slate400} />
+            </Pressable>
+          </View>
+        ) : null}
 
         {/* Composer */}
         <View style={styles.composer}>
@@ -726,6 +784,38 @@ const styles = StyleSheet.create({
   },
   requestBannerText: { flex: 1, fontFamily: fonts.bodyMedium, fontSize: 13, color: colors.slate600 },
   tryLink: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.blue, marginTop: 6 },
+  nudge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.blueTint,
+    borderWidth: 1,
+    borderColor: colors.blueLight,
+  },
+  nudgeIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nudgeTitle: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.navy },
+  nudgeBody: { fontFamily: fonts.body, fontSize: 12, lineHeight: 16, color: colors.slate600, marginTop: 1 },
+  nudgeBtn: {
+    backgroundColor: colors.blue,
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nudgeBtnText: { fontFamily: fonts.bodySemiBold, fontSize: 12, color: colors.white },
+  nudgeClose: { padding: 2 },
   messages: { padding: spacing.lg, flexGrow: 1 },
   emptyChat: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 80 },
   emptyChatText: { fontFamily: fonts.body, fontSize: 14, color: colors.slate400 },

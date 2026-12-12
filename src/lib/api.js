@@ -1501,6 +1501,27 @@ export async function getMyHits() {
   }
 }
 
+// Have these two people ever set up a hit (any status)? When unsure, says
+// yes, so the "propose a hit" prompt never nags on a bad connection.
+export async function hasHitWith(otherId) {
+  if (!shouldTryLive() || !otherId) return false;
+  try {
+    const uid = await currentUid();
+    if (!uid) return true;
+    const { data, error } = await supabase
+      .from('scheduled_hits')
+      .select('id')
+      .or(
+        `and(proposer_id.eq.${uid},invitee_id.eq.${otherId}),and(proposer_id.eq.${otherId},invitee_id.eq.${uid})`
+      )
+      .limit(1);
+    if (error) return true;
+    return (data?.length || 0) > 0;
+  } catch {
+    return true;
+  }
+}
+
 export async function acceptHit(id, opts) {
   return respondToHit(id, 'accepted', opts);
 }
@@ -1685,6 +1706,7 @@ export default {
   joinCourtPost,
   getCourtPostJoinCounts,
   getMyHits,
+  hasHitWith,
   hitSummary,
   whenLabel,
   acceptHit,
