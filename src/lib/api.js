@@ -1014,7 +1014,7 @@ export async function getNotifications() {
       const uid = await currentUid();
       const { data, error } = await supabase
         .from('notifications')
-        .select('id,type,body,read,created_at,actor:profiles!notifications_actor_id_fkey(' + PROFILE_COLS + ')')
+        .select('id,type,body,data,read,created_at,actor:profiles!notifications_actor_id_fkey(' + PROFILE_COLS + ')')
         .eq('user_id', uid)
         .order('created_at', { ascending: false })
         .limit(50);
@@ -1025,6 +1025,7 @@ export async function getNotifications() {
           type: n.type,
           player: n.actor ? dbProfileToApp(n.actor, []) : null,
           text: n.body,
+          data: n.data || {},
           time: timeAgo(n.created_at),
           unread: !n.read,
         })),

@@ -8,6 +8,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { useAuth } from '../context/AuthContext';
 import { colors } from '../theme';
+import { navigationRef } from './navigationRef';
 
 import SplashScreen from '../screens/SplashScreen';
 import SignInScreen from '../screens/SignInScreen';
@@ -50,7 +51,7 @@ export default function RootNavigator() {
   else if (onboarding.ageVerified && onboarding.accountType) onboardingInitial = 'Registration';
 
   return (
-    <NavigationContainer theme={navTheme}>
+    <NavigationContainer ref={navigationRef} theme={navTheme}>
       <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         {!isAuthenticated ? (
           <Stack.Group>

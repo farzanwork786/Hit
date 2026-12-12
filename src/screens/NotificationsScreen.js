@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { EmptyState } from '../components/ui';
 import * as api from '../lib/api';
+import { suggestionsParams } from '../lib/notificationRouting';
 import { colors, fonts, spacing, radius } from '../theme';
 
 const ICONS = {
@@ -17,6 +18,8 @@ const ICONS = {
   like: { name: 'heart', tone: colors.red, bg: colors.redLight },
   community: { name: 'people', tone: colors.blue, bg: colors.blueTint },
   hit: { name: 'calendar', tone: colors.green, bg: colors.greenLight },
+  new_player: { name: 'person-add', tone: colors.blue, bg: colors.blueTint },
+  request_expired: { name: 'people', tone: colors.blue, bg: colors.blueTint },
   system: { name: 'shield-checkmark', tone: colors.navy, bg: colors.slate100 },
 };
 
@@ -65,7 +68,10 @@ export default function NotificationsScreen({ navigation }) {
             item={item}
             onPress={async () => {
               markRead(item.id);
-              if ((item.type === 'message' || item.type === 'hit') && item.player) {
+              if (item.type === 'request_expired') {
+                // "Alex didn't reply" — show the other players suggested.
+                navigation.navigate('SuggestedPlayers', suggestionsParams(item.data));
+              } else if ((item.type === 'message' || item.type === 'hit') && item.player) {
                 // The chat screen finds the existing thread with this person.
                 navigation.navigate('ChatDetail', { player: item.player });
               } else if (item.player) {

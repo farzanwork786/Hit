@@ -134,6 +134,7 @@ export default function SettingsScreen({ navigation }) {
         items: [
           { type: 'toggle', icon: 'notifications-outline', label: 'Push notifications', desc: 'Master switch for all push alerts.', value: n.push, onChange: (v) => update('notifications', { push: v }), kw: 'push notifications master' },
           { type: 'toggle', icon: 'tennisball-outline', label: 'New play requests', value: n.matchRequests, disabled: !n.push, onChange: (v) => update('notifications', { matchRequests: v }), kw: 'play match requests' },
+          { type: 'toggle', icon: 'person-add-outline', label: 'New players near me', desc: 'At most one a day.', value: n.newPlayers, disabled: !n.push, onChange: (v) => update('notifications', { newPlayers: v }), kw: 'new players near nearby joined' },
           { type: 'toggle', icon: 'chatbubbles-outline', label: 'New messages', value: n.messages, disabled: !n.push, onChange: (v) => update('notifications', { messages: v }), kw: 'messages chat' },
           { type: 'toggle', icon: 'people-outline', label: 'Community posts', value: n.communityPosts, disabled: !n.push, onChange: (v) => update('notifications', { communityPosts: v }), kw: 'community posts board' },
           { type: 'toggle', icon: 'megaphone-outline', label: 'Court Board replies', value: n.courtBoardReplies, disabled: !n.push, onChange: (v) => update('notifications', { courtBoardReplies: v }), kw: 'court board replies' },

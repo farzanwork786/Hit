@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS = {
   notifications: {
     push: true, // master toggle
     matchRequests: true,
+    newPlayers: true, // "New tennis player near you"
     messages: true,
     communityPosts: true,
     courtBoardReplies: true,

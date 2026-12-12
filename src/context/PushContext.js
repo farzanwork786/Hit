@@ -1,13 +1,13 @@
 // Push notification context.
 // Requests permissions on first login, stores the push token, and sets up
 // foreground + tap listeners. Exposes a badge count that increments on receive.
-//
-// When backend is connected: wire responseListener to navigate to the
-// relevant screen based on notification.request.content.data.type.
+// Tapping a notification opens the screen it's about (see notificationRouting),
+// including one tapped while the app was closed.
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import * as Notifications from 'expo-notifications';
 import { registerForPushNotifications } from '../lib/notifications';
+import { handleNotificationTap } from '../lib/notificationRouting';
 import { useAuth } from './AuthContext';
 import * as api from '../lib/api';
 
@@ -19,6 +19,7 @@ export function PushProvider({ children }) {
   const [badge, setBadge] = useState(0);
   const receivedRef = useRef(null);
   const responseRef = useRef(null);
+  const handledRef = useRef(new Set()); // taps already routed, by notification id
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -35,13 +36,23 @@ export function PushProvider({ children }) {
       setBadge((b) => b + 1);
     });
 
-    // User tapped a notification — navigate to the right screen.
-    // TODO (backend): destructure data.type + data.playerId, use a navigation
-    // ref to push the appropriate screen (ChatDetail, PlayerProfile, etc.).
-    responseRef.current = Notifications.addNotificationResponseReceivedListener((_response) => {
-      // const { type, playerId } = _response.notification.request.content.data ?? {};
-      // if (type === NOTIF_TYPES.MESSAGE) navRef.current?.navigate('ChatDetail', ...);
-    });
+    // User tapped a notification — open the screen it's about, once.
+    const route = (response) => {
+      const id = response?.notification?.request?.identifier;
+      if (!response || (id && handledRef.current.has(id))) return;
+      if (id) handledRef.current.add(id);
+      handleNotificationTap(response.notification.request.content.data);
+    };
+    responseRef.current = Notifications.addNotificationResponseReceivedListener(route);
+
+    // A tap that launched the app from closed happened before this listener
+    // existed — pick it up here.
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        route(response);
+        Notifications.clearLastNotificationResponseAsync?.().catch(() => {});
+      })
+      .catch(() => {});
 
     return () => {
       receivedRef.current?.remove();

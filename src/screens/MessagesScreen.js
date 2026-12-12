@@ -1,5 +1,5 @@
 // Messages — two tabs: Chats (active conversations) and Requests (pending).
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -15,9 +15,18 @@ import { notifyMatchAccepted } from '../lib/notifications';
 import { useSport } from '../context/SportContext';
 import { colors, fonts, spacing, radius } from '../theme';
 
-export default function MessagesScreen({ navigation }) {
+export default function MessagesScreen({ navigation, route }) {
   const { sport } = useSport();
-  const [tab, setTab] = useState('chats');
+  const [tab, setTab] = useState(route?.params?.tab === 'requests' ? 'requests' : 'chats');
+
+  // A tapped play-request notification opens straight onto Requests.
+  const requestedTab = route?.params?.tab;
+  useEffect(() => {
+    if (requestedTab === 'requests' || requestedTab === 'chats') {
+      setTab(requestedTab);
+      navigation.setParams({ tab: undefined });
+    }
+  }, [requestedTab, navigation]);
   const [chats, setChats] = useState([]);
   const [pendingRequests, setPendingRequests] = useState([]);
   const [loading, setLoading] = useState(true);
