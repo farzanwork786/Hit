@@ -1503,8 +1503,12 @@ export async function getMyHits() {
 
 // Have these two people ever set up a hit (any status)? When unsure, says
 // yes, so the "propose a hit" prompt never nags on a bad connection.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function hasHitWith(otherId) {
   if (!shouldTryLive() || !otherId) return false;
+  // The id goes into a filter string, so only ever accept a real uuid.
+  if (!UUID_RE.test(String(otherId))) return true;
   try {
     const uid = await currentUid();
     if (!uid) return true;

@@ -8,7 +8,7 @@
 //   hit_reminder    → Court Board (My Hits lives there)
 //   anything else   → Notifications
 import * as api from './api';
-import { navigate, whenSignedInAppReady } from '../navigation/navigationRef';
+import { navigate, push, whenSignedInAppReady } from '../navigation/navigationRef';
 
 // The full profile (so headers show a name and photo straight away), or a
 // bare { id } that the screen fills in itself.
@@ -38,7 +38,7 @@ export async function openNotificationTarget(data = {}) {
     case 'message':
     case 'hit': {
       const player = await loadPlayer(data.playerId);
-      if (player) navigate('ChatDetail', { player, chatId: data.conversationId || undefined });
+      if (player) push('ChatDetail', { player, chatId: data.conversationId || undefined });
       else navigate('Main', { screen: 'Messages' });
       return;
     }
@@ -47,12 +47,12 @@ export async function openNotificationTarget(data = {}) {
       return;
     case 'new_player': {
       const player = await loadPlayer(data.playerId);
-      if (player) navigate('PlayerProfile', { player });
+      if (player) push('PlayerProfile', { player });
       else navigate('Notifications');
       return;
     }
     case 'request_expired':
-      navigate('SuggestedPlayers', suggestionsParams(data));
+      push('SuggestedPlayers', suggestionsParams(data));
       return;
     case 'hit_reminder':
       navigate('Main', { screen: 'CourtBoard' });

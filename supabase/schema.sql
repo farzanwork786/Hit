@@ -831,7 +831,7 @@ begin
     return;
   end if;
 
-  select split_part(trim(p.name), ' ', 1), p.location
+  select left(split_part(trim(p.name), ' ', 1), 24), p.location
     into new_name, new_loc
   from public.profiles p
   where p.id = in_user
@@ -1041,7 +1041,7 @@ begin
   select coalesce(nullif(trim(p.name), ''), 'They') into ghost_name
     from public.profiles p where p.id = in_ghost;
   ghost_name  := coalesce(ghost_name, 'They');
-  ghost_first := split_part(ghost_name, ' ', 1);
+  ghost_first := left(split_part(ghost_name, ' ', 1), 24);
   sport_word  := case sport_key when 'pickleball' then 'pickleball' else 'tennis' end;
 
   if sender_loc is not null and sport_key is not null then
@@ -1049,7 +1049,7 @@ begin
       into pick_ids, pick_names
     from (
       select p.id,
-             split_part(trim(p.name), ' ', 1) as first_name,
+             left(split_part(trim(p.name), ' ', 1), 24) as first_name,
              st_distance(p.location, sender_loc) / 1609.34
                + coalesce(abs(ps.rating - mine.rating) * 6, 6)
                - case when pp.last_seen_at > now() - interval '14 days' then 5 else 0 end

@@ -1,5 +1,5 @@
 // A navigation handle usable outside screens (push-notification taps).
-import { createNavigationContainerRef } from '@react-navigation/native';
+import { createNavigationContainerRef, StackActions } from '@react-navigation/native';
 
 export const navigationRef = createNavigationContainerRef();
 
@@ -28,4 +28,11 @@ export function whenSignedInAppReady(fn) {
 
 export function navigate(name, params) {
   if (navigationRef.isReady()) navigationRef.navigate(name, params);
+}
+
+// Always open a fresh copy of a screen. `navigate` reuses the screen on top
+// when it has the same name — so tapping Sam's message while in Alex's chat
+// would keep Alex's thread under Sam's name.
+export function push(name, params) {
+  if (navigationRef.isReady()) navigationRef.dispatch(StackActions.push(name, params));
 }
