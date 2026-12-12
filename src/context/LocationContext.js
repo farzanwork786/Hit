@@ -100,8 +100,8 @@ export function LocationProvider({ children }) {
     return null;
   }, []);
 
-  // Persist coordinates (and, if the profile has no city yet, a city label) to
-  // the user's profile so distance stays current across sessions/devices.
+  // Give a profile that has no location yet one, from its city (or the GPS
+  // city if it has none). Never touches a location that is already saved.
   const persistCoordsToProfile = useCallback(
     (coords, label) => {
       if (!coords || !isAuthenticated || !updateProfile) return;
@@ -111,12 +111,11 @@ export function LocationProvider({ children }) {
       // that, `profile` is empty and would look like it has no city.
       if (!profile?.id) return;
       if (profile.lat != null && profile.lng != null) return;
-      // The profile only keeps ~1 km precision (the DB rounds to 2 decimals).
-      const lat = Math.round(coords.lat * 100) / 100;
-      const lng = Math.round(coords.lng * 100) / 100;
-      const patch = { lat, lng };
-      if (label && !profile.city) patch.city = label;
-      updateProfile(patch);
+      // Other players only ever see the centre of a city, never where the
+      // phone actually is: save the city and let saveProfile geocode it.
+      const city = profile.city || label;
+      if (!city) return;
+      updateProfile({ city });
     },
     [isAuthenticated, updateProfile, profile?.id, profile?.lat, profile?.lng, profile?.city]
   );
