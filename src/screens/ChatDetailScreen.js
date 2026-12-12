@@ -26,6 +26,7 @@ import { RatingSummary } from '../components/SportIcon';
 import { useSport } from '../context/SportContext';
 import { APP_STORE_URL, withAppLink } from '../lib/appLinks';
 import { firstName } from '../lib/profile';
+import { SPORTS } from '../lib/ratings';
 import AskToHitSheet from '../components/AskToHitSheet';
 import { sessionType } from '../lib/sessionTypes';
 import { colors, fonts, spacing, radius } from '../theme';
@@ -114,6 +115,29 @@ export default function ChatDetailScreen({ route, navigation }) {
       const fresh = await api.getMessages(cid);
       if (fresh?.length) setMessages(fresh);
     }
+  }
+
+  // My play request to this player. While it's pending and they haven't
+  // written back, say so and offer other players to try.
+  const [outgoing, setOutgoing] = useState(null);
+  useEffect(() => {
+    let active = true;
+    api.getRequestTo(player.id).then((r) => active && setOutgoing(r)).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [player.id]);
+  const theyReplied = messages.some((m) => !m.fromMe && m.kind !== 'system');
+  const waitingForReply = outgoing?.status === 'pending' && !theyReplied;
+
+  function trySomeoneElse() {
+    const s = outgoing?.sport && SPORTS[outgoing.sport] ? outgoing.sport : sport;
+    navigation.navigate('SuggestedPlayers', {
+      mode: 'retry',
+      sport: s,
+      excludeIds: [player.id],
+      subtitle: `While you wait for ${firstName(player, 'them')}, here are other ${SPORTS[s].label.toLowerCase()} players near you.`,
+    });
   }
 
   // Resolve the signed-in user's id once so realtime inserts can be attributed
@@ -342,7 +366,20 @@ export default function ChatDetailScreen({ route, navigation }) {
           </Pressable>
         </View>
 
-        {isRequest ? (
+        {waitingForReply ? (
+          <View style={styles.requestBanner}>
+            <Ionicons name="time-outline" size={16} color={colors.blue} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.requestBannerText}>
+                Waiting for {firstName(player, 'them')} to reply. Your play request is in
+                their Requests — a message saying what you have in mind helps.
+              </Text>
+              <Pressable onPress={trySomeoneElse} hitSlop={6}>
+                <Text style={styles.tryLink}>Try someone else →</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : isRequest && !outgoing ? (
           <View style={styles.requestBanner}>
             <Ionicons name="tennisball" size={16} color={colors.blue} />
             <Text style={styles.requestBannerText}>
@@ -688,6 +725,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   requestBannerText: { flex: 1, fontFamily: fonts.bodyMedium, fontSize: 13, color: colors.slate600 },
+  tryLink: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.blue, marginTop: 6 },
   messages: { padding: spacing.lg, flexGrow: 1 },
   emptyChat: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 80 },
   emptyChatText: { fontFamily: fonts.body, fontSize: 14, color: colors.slate400 },

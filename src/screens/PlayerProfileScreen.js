@@ -149,12 +149,38 @@ export default function PlayerProfileScreen({ route, navigation }) {
     setTimeout(closeMenu, 2000);
   }
 
+  // My play request to this player, if any — while it's unanswered the
+  // button says so and offers other players instead of asking again.
+  const [outgoing, setOutgoing] = useState(null);
+  useEffect(() => {
+    if (!routePlayer?.id || routePlayer.id === viewerId) return undefined;
+    const check = () => api.getRequestTo(routePlayer.id).then(setOutgoing).catch(() => {});
+    check();
+    return navigation.addListener('focus', check);
+  }, [routePlayer?.id, viewerId, navigation]);
+  const waitingForReply = outgoing?.status === 'pending';
+
+  function openRequestChat() {
+    navigation.navigate('ChatDetail', { player, isRequest: true, sport: outgoing?.sport || sport });
+  }
+
+  function trySomeoneElse() {
+    const s = outgoing?.sport && SPORTS[outgoing.sport] ? outgoing.sport : sport;
+    navigation.navigate('SuggestedPlayers', {
+      mode: 'retry',
+      sport: s,
+      excludeIds: [player.id],
+      subtitle: `While you wait for ${firstName(player, 'them')}, here are other ${SPORTS[s].label.toLowerCase()} players near you.`,
+    });
+  }
+
   async function sendRequest() {
     const res = await api.sendMatchRequest(player.id, `Hey ${firstName(player, 'there')}! Want to hit sometime?`, sport);
     if (res?.ok === false) {
       Alert.alert('Request not sent', api.refusalMessage(res.error) || 'Please try again.');
       return;
     }
+    setOutgoing({ status: 'pending', sport, createdAt: new Date().toISOString() });
     notifyMatchRequest({ id: player.id, name: 'You' });
     // Deliberately do NOT create a conversation here. It's created lazily when
     // the first message is actually sent, so the recipient sees this as a single
@@ -330,11 +356,25 @@ export default function PlayerProfileScreen({ route, navigation }) {
           <Ionicons name="close" size={24} color={colors.slate500} />
         </Pressable>
         <View style={{ flex: 1 }}>
-          <AppButton
-            title="Ask to play"
-            icon="tennisball"
-            onPress={sendRequest}
-          />
+          {waitingForReply ? (
+            <>
+              <AppButton
+                title="Waiting for reply"
+                icon="time-outline"
+                variant="secondary"
+                onPress={openRequestChat}
+              />
+              <Pressable onPress={trySomeoneElse} hitSlop={8} style={styles.tryLinkWrap}>
+                <Text style={styles.tryLink}>Try someone else</Text>
+              </Pressable>
+            </>
+          ) : (
+            <AppButton
+              title="Ask to play"
+              icon="tennisball"
+              onPress={sendRequest}
+            />
+          )}
         </View>
       </SafeAreaView>
 
@@ -517,6 +557,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  tryLinkWrap: { alignSelf: 'center', paddingTop: spacing.sm, paddingBottom: 2 },
+  tryLink: { fontFamily: fonts.bodySemiBold, fontSize: 14, color: colors.blue },
 });
 
 const sheet = StyleSheet.create({

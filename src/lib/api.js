@@ -504,6 +504,26 @@ export function quickHitMessage(player) {
   return `Hey${first ? ` ${first}` : ''}! Want to hit this week?`;
 }
 
+// My request to one player: { status, sport, createdAt }, or null if none.
+// status: 'pending' (waiting for a reply) | 'accepted' | 'declined' | 'expired'.
+export async function getRequestTo(toUserId) {
+  if (!shouldTryLive() || !toUserId) return null;
+  try {
+    const uid = await currentUid();
+    if (!uid) return null;
+    const { data, error } = await supabase
+      .from('match_requests')
+      .select('status,sport,created_at')
+      .eq('from_user', uid)
+      .eq('to_user', toUserId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return { status: data.status, sport: data.sport ?? null, createdAt: data.created_at };
+  } catch {
+    return null;
+  }
+}
+
 // Requests I've sent, newest first: [{ toUserId, status, sport, createdAt }].
 export async function getMyOutgoingRequests() {
   return readList({
@@ -1629,6 +1649,7 @@ export default {
   markFirstMoveDone,
   sendMatchRequest,
   quickHitMessage,
+  getRequestTo,
   getMyOutgoingRequests,
   getIncomingRequests,
   acceptRequest,

@@ -958,6 +958,245 @@ create trigger trg_player_sports_announce
   after insert on public.player_sports
   for each row
   execute function public.trg_announce_new_player();
+
+
+-- ------------------------------------------------------------
+-- 2. Rescue unanswered play requests
+-- Remind the other player after 1 day and again after 3 days, close the
+-- request after 7 days (was 14), and when it closes tell the SENDER, with
+-- three other players near them to try instead.
+-- ------------------------------------------------------------
+
+-- How many reminders a pending request has had (0, 1 or 2).
+alter table public.match_requests
+  add column if not exists reminder_count int not null default 0;
+-- Requests already reminded under the old once-only rule count as one.
+update public.match_requests
+   set reminder_count = 1
+ where reminded_at is not null and reminder_count = 0;
+
+-- Same rules as before; a re-sent request now also restarts its reminders.
+create or replace function public.guard_match_request_update()
+returns trigger
+language plpgsql
+as $$
+begin
+  if current_user not in ('anon', 'authenticated') then
+    return new;
+  end if;
+  if new.from_user <> old.from_user or new.to_user <> old.to_user then
+    raise exception 'A request can''t be moved to other people.' using errcode = 'P0001';
+  end if;
+  if new.status is distinct from old.status then
+    if auth.uid() = old.to_user then
+      if new.status not in ('accepted', 'declined') then
+        raise exception 'You can only accept or decline this request.' using errcode = 'P0001';
+      end if;
+    elsif auth.uid() = old.from_user then
+      if new.status <> 'pending' then
+        raise exception 'Only the other player can answer your request.' using errcode = 'P0001';
+      end if;
+      if public.is_blocked_between(old.from_user, old.to_user) then
+        raise exception 'You can''t send a request to this player.' using errcode = 'P0001';
+      end if;
+      -- A re-sent request is a fresh request for reminders and expiry.
+      new.created_at := now();
+      new.reminded_at := null;
+      new.reminder_count := 0;
+    end if;
+  end if;
+  return new;
+end; $$;
+
+-- Tell the sender a request went unanswered, with up to three other
+-- players near them in the same sport: similar level, recently active,
+-- not blocked, open to being found, and not already asked either way.
+create or replace function public.notify_request_expired(in_sender uuid, in_ghost uuid, in_sport text)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  sender_loc  geography;
+  sport_key   text;
+  ghost_name  text;
+  ghost_first text;
+  sport_word  text;
+  pick_ids    uuid[];
+  pick_names  text[];
+  n           int;
+  names_txt   text;
+  body_text   text;
+  push_body   text;
+  tok         text;
+  prefs       jsonb;
+begin
+  select p.location into sender_loc from public.profiles p where p.id = in_sender;
+  sport_key := coalesce(
+    in_sport,
+    (select s.sport from public.player_sports s where s.user_id = in_sender order by s.sport desc limit 1)
+  );
+  select coalesce(nullif(trim(p.name), ''), 'They') into ghost_name
+    from public.profiles p where p.id = in_ghost;
+  ghost_name  := coalesce(ghost_name, 'They');
+  ghost_first := split_part(ghost_name, ' ', 1);
+  sport_word  := case sport_key when 'pickleball' then 'pickleball' else 'tennis' end;
+
+  if sender_loc is not null and sport_key is not null then
+    select array_agg(t.id order by t.score), array_agg(t.first_name order by t.score)
+      into pick_ids, pick_names
+    from (
+      select p.id,
+             split_part(trim(p.name), ' ', 1) as first_name,
+             st_distance(p.location, sender_loc) / 1609.34
+               + coalesce(abs(ps.rating - mine.rating) * 6, 6)
+               - case when pp.last_seen_at > now() - interval '14 days' then 5 else 0 end
+               + case when nullif(p.avatar, '') is null then 3 else 0 end as score
+      from public.player_sports ps
+      join public.profiles p on p.id = ps.user_id
+      left join public.player_sports mine on mine.user_id = in_sender and mine.sport = sport_key
+      left join public.user_settings us on us.user_id = p.id
+      left join public.profile_private pp on pp.user_id = p.id
+      where ps.sport = sport_key
+        and p.id <> in_sender and p.id <> in_ghost
+        and nullif(trim(p.name), '') is not null
+        and p.location is not null
+        and st_dwithin(p.location, sender_loc, 40234)  -- 25 miles
+        and not coalesce(p.is_community, false)
+        and coalesce(p.show_in_browse, true)
+        and coalesce(us.privacy ->> 'profileVisibility', 'everyone') = 'everyone'
+        and not public.is_blocked_between(in_sender, p.id)
+        and not exists (
+          select 1 from public.match_requests mr
+          where (mr.from_user = in_sender and mr.to_user = p.id)
+             or (mr.from_user = p.id and mr.to_user = in_sender))
+      order by score
+      limit 3
+    ) t;
+  end if;
+
+  n := coalesce(array_length(pick_ids, 1), 0);
+  names_txt := case n
+    when 1 then pick_names[1]
+    when 2 then pick_names[1] || ' and ' || pick_names[2]
+    when 3 then pick_names[1] || ', ' || pick_names[2] || ' and ' || pick_names[3]
+    else null end;
+
+  -- In-app row reads "<Alex> didn't reply to your play request. …"
+  if n > 0 then
+    body_text := 'didn''t reply to your play request. Here '
+      || case when n = 1 then 'is another ' || sport_word || ' player'
+              else 'are ' || n || ' other ' || sport_word || ' players' end
+      || ' near you: ' || names_txt || '.';
+    push_body := 'Here ' || case when n = 1 then 'is another player' else 'are ' || n || ' other players' end
+      || ' near you: ' || names_txt || '. Tap to say hi.';
+  else
+    body_text := 'didn''t reply to your play request. Post on the Court Board to find someone else to hit with.';
+    push_body := 'Post on the Court Board to find someone else to hit with.';
+  end if;
+
+  insert into public.notifications (user_id, actor_id, type, body, data)
+  values (
+    in_sender, in_ghost, 'request_expired', body_text,
+    jsonb_build_object(
+      'sport', sport_key,
+      'playerIds', to_jsonb(coalesce(pick_ids, '{}'::uuid[])),
+      'ghostId', in_ghost,
+      'ghostName', ghost_name)
+  );
+
+  select us.push_token, us.notifications into tok, prefs
+    from public.user_settings us where us.user_id = in_sender;
+  if tok is not null and tok <> ''
+     and coalesce((prefs ->> 'push')::boolean, true)
+     and coalesce((prefs ->> 'matchRequests')::boolean, true) then
+    perform public.send_expo_push(
+      tok,
+      ghost_first || ' didn''t reply',
+      push_body,
+      jsonb_build_object(
+        'type', 'request_expired',
+        'sport', sport_key,
+        'playerIds', to_jsonb(coalesce(pick_ids, '{}'::uuid[])),
+        'ghostId', in_ghost,
+        'ghostName', ghost_name)
+    );
+  end if;
+end;
+$$;
+revoke all on function public.notify_request_expired(uuid, uuid, text) from public, anon, authenticated;
+
+create or replace function public.run_daily_housekeeping()
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  r           record;
+  tok         text;
+  prefs       jsonb;
+  sender_name text;
+begin
+  -- Remind the other player after 1 day, and once more after 3 days.
+  for r in
+    select id, from_user, to_user, reminder_count
+    from public.match_requests
+    where status = 'pending'
+      and created_at > now() - interval '7 days'
+      and (reminded_at is null or reminded_at < now() - interval '20 hours')
+      and ((reminder_count = 0 and created_at < now() - interval '1 day')
+        or (reminder_count = 1 and created_at < now() - interval '3 days'))
+  loop
+    update public.match_requests
+       set reminder_count = r.reminder_count + 1, reminded_at = now()
+     where id = r.id;
+    select us.push_token, us.notifications into tok, prefs
+      from public.user_settings us where us.user_id = r.to_user;
+    if tok is not null and tok <> ''
+       and coalesce((prefs ->> 'push')::boolean, true)
+       and coalesce((prefs ->> 'matchRequests')::boolean, true) then
+      select p.name into sender_name from public.profiles p where p.id = r.from_user;
+      perform public.send_expo_push(
+        tok,
+        coalesce(nullif(sender_name, ''), 'Someone')
+          || case when r.reminder_count = 0 then ' is waiting to hear back'
+                  else ' is still waiting to hear back' end,
+        case when r.reminder_count = 0 then 'Tap to reply to their play request.'
+             else 'Their play request closes in a few days. Tap to reply.' end,
+        jsonb_build_object('type', 'match_request', 'playerId', r.from_user)
+      );
+    end if;
+  end loop;
+
+  -- Requests nobody answered in a week close, and the sender hears about
+  -- it with other players to try — unless the two have been chatting.
+  for r in
+    update public.match_requests
+       set status = 'expired'
+     where status = 'pending' and created_at < now() - interval '7 days'
+    returning from_user, to_user, sport, created_at
+  loop
+    if not exists (
+      select 1
+      from public.messages m
+      join public.conversation_participants cp
+        on cp.conversation_id = m.conversation_id and cp.user_id = r.from_user
+      where m.sender_id = r.to_user and m.created_at > r.created_at
+    ) then
+      begin
+        perform public.notify_request_expired(r.from_user, r.to_user, r.sport);
+      exception when others then
+        raise warning 'notify_request_expired skipped: %', sqlerrm;
+      end;
+    end if;
+  end loop;
+
+  -- Old read notifications.
+  delete from public.notifications where read and created_at < now() - interval '90 days';
+end; $$;
+revoke all on function public.run_daily_housekeeping() from public, anon, authenticated;
 -- <<< end of 2026-12-12 mirror
 
 -- ============================================================
