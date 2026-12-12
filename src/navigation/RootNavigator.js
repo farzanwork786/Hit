@@ -9,6 +9,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../context/AuthContext';
 import { colors } from '../theme';
 import { navigationRef } from './navigationRef';
+import useLastSeen from '../lib/useLastSeen';
 
 import SplashScreen from '../screens/SplashScreen';
 import SignInScreen from '../screens/SignInScreen';
@@ -35,6 +36,7 @@ const navTheme = {
 
 export default function RootNavigator() {
   const { isAuthenticated, onboarding, initializing } = useAuth();
+  useLastSeen(isAuthenticated && !initializing);
 
   // While restoring the persisted Supabase session, hold on a branded spinner
   // so returning users don't briefly flash the Splash screen.

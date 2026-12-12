@@ -30,8 +30,9 @@ create table if not exists public.new_player_announcements (
 alter table public.new_player_announcements enable row level security;
 revoke all on public.new_player_announcements from anon, authenticated;
 
--- Everyone who signed up before today counts as already announced, so
--- only real newcomers trigger alerts (re-running this changes nothing).
+-- Everyone who signed up on or before 12 Dec 2026 counts as already
+-- announced, so only real newcomers trigger alerts (re-running this
+-- changes nothing).
 insert into public.new_player_announcements (user_id)
 select p.id from public.profiles p
 where p.created_at < timestamptz '2026-12-13 00:00:00+00'
@@ -424,3 +425,37 @@ begin
   delete from public.notifications where read and created_at < now() - interval '90 days';
 end; $$;
 revoke all on function public.run_daily_housekeeping() from public, anon, authenticated;
+
+
+-- ------------------------------------------------------------
+-- 3. "Last seen" — private
+-- When someone last opened the app (updated at most every 15 minutes).
+-- It lives in profile_private next to email and phone, NOT on profiles:
+-- every signed-in user can read any column of profiles, while
+-- profile_private is readable only by its owner. Only touch_last_seen()
+-- writes it, and only for the signed-in user. Your stats dashboard reads
+-- it with the service role ("came back" numbers).
+-- ------------------------------------------------------------
+alter table if exists public.profile_private
+  add column if not exists last_seen_at timestamptz;
+
+create or replace function public.touch_last_seen()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then return; end if;
+  insert into public.profile_private (user_id, last_seen_at)
+  values (uid, now())
+  on conflict (user_id) do update
+    set last_seen_at = excluded.last_seen_at
+    where profile_private.last_seen_at is null
+       or profile_private.last_seen_at < now() - interval '15 minutes';
+end;
+$$;
+revoke all on function public.touch_last_seen() from public, anon;
+grant execute on function public.touch_last_seen() to authenticated;

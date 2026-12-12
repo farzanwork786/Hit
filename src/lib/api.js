@@ -1624,6 +1624,18 @@ export async function saveSettings(section, fullSectionValue) {
     return supabase.from('user_settings').upsert({ user_id: uid, [section]: fullSectionValue });
   });
 }
+// Record that the signed-in user has the app open. Private: only they and
+// the stats dashboard can see it. The server also ignores calls less than
+// 15 minutes apart. Silently does nothing in demo mode or on failure.
+export async function touchLastSeen() {
+  if (!shouldTryLive()) return;
+  try {
+    await supabase.rpc('touch_last_seen');
+  } catch {
+    /* not worth surfacing */
+  }
+}
+
 export async function savePushToken(token) {
   return write(async () => {
     const uid = await currentUid();
@@ -1719,5 +1731,6 @@ export default {
   reportUser,
   getSettings,
   saveSettings,
+  touchLastSeen,
   uploadImage,
 };
