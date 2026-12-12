@@ -364,6 +364,8 @@ function CommunityHeader({ community, members, joined, onToggleJoin, onBack, onO
 
 function BoardPost({ post, communityName, communityPhoto, onPressAuthor }) {
   const isCommunity = post.authorType === 'community';
+  // A post whose author deleted their account has nothing to show.
+  if (!isCommunity && !post.author) return null;
   return (
     <View style={[styles.post, post.pinned && styles.postPinned]}>
       {post.pinned ? (

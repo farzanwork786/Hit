@@ -1002,6 +1002,8 @@ export async function getCommunities(sport, { lat = null, lng = null } = {}) {
         .from('communities')
         .select('*')
         .contains('sports', [sport])
+        // A deleted owner leaves owner_id null: that community is abandoned.
+        .not('owner_id', 'is', null)
         .order('member_count', { ascending: false });
       if (error) return { data, error };
       // Which of these the user has joined.
@@ -1074,7 +1076,9 @@ export async function getCommunity(id) {
       members,
       memberProfiles,
       joined: uid ? members.includes(uid) : false,
-      board: (posts || []).map((p) => ({
+      board: (posts || [])
+        .filter((p) => p.author_type === 'community' || p.author)
+        .map((p) => ({
         id: p.id,
         authorType: p.author_type,
         author: p.author ? dbProfileToApp(p.author, []) : null,
@@ -1106,7 +1110,7 @@ export async function getCommunitiesForUser(userId) {
       return {
         data: (data || [])
           .map((r) => r.communities)
-          .filter(Boolean)
+          .filter((c) => c && c.owner_id)
           .map((c) => ({
             id: c.id,
             name: c.name,
