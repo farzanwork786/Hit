@@ -105,22 +105,20 @@ export function LocationProvider({ children }) {
   const persistCoordsToProfile = useCallback(
     (coords, label) => {
       if (!coords || !isAuthenticated || !updateProfile) return;
-      // The profile only keeps ~1 km precision (the DB rounds to 2 decimals
-      // for privacy), so round here too and compare like with like.
+      // Only fill in a location for a profile that has none yet. A saved
+      // location (and city) is the user's choice: travelling must never move
+      // what other players see. Wait until the profile has loaded — before
+      // that, `profile` is empty and would look like it has no city.
+      if (!profile?.id) return;
+      if (profile.lat != null && profile.lng != null) return;
+      // The profile only keeps ~1 km precision (the DB rounds to 2 decimals).
       const lat = Math.round(coords.lat * 100) / 100;
       const lng = Math.round(coords.lng * 100) / 100;
-      // Skip a redundant write if nothing meaningful changed.
-      const sameCoords =
-        profile?.lat != null &&
-        profile?.lng != null &&
-        Math.abs(profile.lat - lat) < 0.0005 &&
-        Math.abs(profile.lng - lng) < 0.0005;
-      if (sameCoords && profile?.city) return;
       const patch = { lat, lng };
-      if (label && !profile?.city) patch.city = label;
+      if (label && !profile.city) patch.city = label;
       updateProfile(patch);
     },
-    [isAuthenticated, updateProfile, profile?.lat, profile?.lng, profile?.city]
+    [isAuthenticated, updateProfile, profile?.id, profile?.lat, profile?.lng, profile?.city]
   );
 
   // Read device GPS and apply it. `makeActive` forces the GPS location to become
