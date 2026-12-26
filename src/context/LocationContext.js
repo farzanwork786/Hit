@@ -43,6 +43,7 @@ export function LocationProvider({ children }) {
   const [activeLocation, setActive] = useState(null);
   const [activeCoords, setActiveCoords] = useState(null); // explicit-pick coords { lat, lng }
   const [deviceCoords, setDeviceCoords] = useState(null); // latest GPS reading { lat, lng }
+  const [deviceLabel, setDeviceLabel] = useState(null); // that reading as "City, Region"
   const [savedLocations, setSaved] = useState([]);
   const [detecting, setDetecting] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -67,14 +68,16 @@ export function LocationProvider({ children }) {
   }, []);
 
   // Once hydrated, if we still have no active location, fall back to the
-  // registered profile city (step 2 of the resolution order).
+  // registered profile city, then to the GPS city (steps 2 and 3 of the
+  // resolution order). Wait for the profile: GPS often answers first, and must
+  // not win over the city the player chose.
   useEffect(() => {
-    if (!hydrated) return;
-    if (!activeLocation && profile?.city) {
-      setActive(profile.city);
-      setSaved((prev) => (prev.includes(profile.city) ? prev : [profile.city, ...prev]));
-    }
-  }, [hydrated, profile?.city]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!hydrated || !profile || activeLocation) return;
+    const label = profile.city || deviceLabel;
+    if (!label) return;
+    setActive(label);
+    setSaved((prev) => (prev.includes(label) ? prev : [label, ...prev].slice(0, 8)));
+  }, [hydrated, profile, activeLocation, deviceLabel]);
 
   // Persist whenever active/saved change (after hydration).
   useEffect(() => {
@@ -169,10 +172,8 @@ export function LocationProvider({ children }) {
             setActive(label);
             setSaved((prev) => (prev.includes(label) ? prev : [label, ...prev].slice(0, 8)));
           }
-        } else if (!activeLocation && label) {
-          // No explicit pick yet → reflect GPS so the header isn't blank.
-          setActive(label);
-          setSaved((prev) => (prev.includes(label) ? prev : [label, ...prev].slice(0, 8)));
+        } else {
+          setDeviceLabel(label);
         }
         return label;
       } catch (e) {
