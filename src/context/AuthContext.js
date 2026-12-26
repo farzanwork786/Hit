@@ -11,6 +11,7 @@ import { supabase, isSupabaseConfigured, friendlyError } from '../lib/supabase';
 import * as api from '../lib/api';
 import { currentUser as mockUser } from '../lib/mockData';
 import { EMPTY_PROFILE } from '../lib/profile';
+import { TERMS_VERSION } from '../lib/legal';
 
 const AuthContext = createContext(null);
 
@@ -186,7 +187,13 @@ export function AuthProvider({ children }) {
       return { error: null };
     }
 
-    const { data, error } = await supabase.auth.signUp({ email, password });
+    // Sign-up is only reachable with the Terms box ticked; keep a record of
+    // which version was accepted and when.
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { terms_version: TERMS_VERSION, terms_accepted_at: new Date().toISOString() } },
+    });
     if (error) return { error: { message: friendlyError(error) } };
 
     const uid = data.user?.id;

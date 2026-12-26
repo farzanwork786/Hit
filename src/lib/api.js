@@ -1590,11 +1590,16 @@ export async function deleteMyAccount() {
   try {
     // Photos first, through the Storage API: Supabase rejects SQL deletes on
     // storage.objects, so the server function can't clear them itself.
+    // Once the account is gone nobody can remove them, so if any photo can't
+    // be deleted, stop here and let the player try again.
     const uid = await currentUid();
-    if (uid) {
-      const { data: files } = await supabase.storage.from('media').list(uid, { limit: 1000 });
-      const paths = (files || []).map((f) => `${uid}/${f.name}`);
-      if (paths.length) await supabase.storage.from('media').remove(paths);
+    const media = supabase.storage.from('media');
+    while (uid) {
+      const { data: files, error: listError } = await media.list(uid, { limit: 1000 });
+      if (listError) return { ok: false, error: listError };
+      if (!files?.length) break;
+      const { data: removed, error: removeError } = await media.remove(files.map((f) => `${uid}/${f.name}`));
+      if (removeError || !removed?.length) return { ok: false, error: removeError };
     }
     const { error } = await supabase.rpc('delete_my_account');
     if (error) return { ok: false, error };

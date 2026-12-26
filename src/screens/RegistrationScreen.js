@@ -62,6 +62,7 @@ export default function RegistrationScreen({ navigation }) {
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
   const [guideSport, setGuideSport] = useState(null);
+  const [agreed, setAgreed] = useState(false);
 
   const [form, setForm] = useState({
     name: '',
@@ -124,6 +125,7 @@ export default function RegistrationScreen({ navigation }) {
       e.photos = `Add at least ${MIN_PHOTOS} photos so players can see who they're meeting.`;
     }
     if (label === 'Location' && !form.city.trim()) e.city = 'Required';
+    if (step === STEPS.length - 1 && !agreed) e.terms = 'Please tick the box to continue.';
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -251,17 +253,35 @@ export default function RegistrationScreen({ navigation }) {
 
         <View style={styles.footer}>
           {step === STEPS.length - 1 ? (
-            <Text style={styles.consentText}>
-              By creating an account you agree to our{' '}
-              <Text style={styles.consentLink} onPress={() => navigation.navigate('Terms')}>
-                Terms of Service
-              </Text>
-              {' '}and{' '}
-              <Text style={styles.consentLink} onPress={() => navigation.navigate('PrivacyPolicy')}>
-                Privacy Policy
-              </Text>
-              .
-            </Text>
+            <View style={styles.consent}>
+              <View style={styles.consentRow}>
+                <Pressable
+                  onPress={() => setAgreed((v) => !v)}
+                  hitSlop={12}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: agreed }}
+                  accessibilityLabel="I'm 18 or older and I agree to the Terms of Service and Privacy Policy"
+                >
+                  <Ionicons
+                    name={agreed ? 'checkbox' : 'square-outline'}
+                    size={24}
+                    color={agreed ? colors.blue : colors.slate600}
+                  />
+                </Pressable>
+                <Text style={styles.consentText} onPress={() => setAgreed((v) => !v)}>
+                  I'm 18 or older and I agree to the{' '}
+                  <Text style={styles.consentLink} onPress={() => navigation.navigate('Terms')}>
+                    Terms of Service
+                  </Text>
+                  {' '}and{' '}
+                  <Text style={styles.consentLink} onPress={() => navigation.navigate('PrivacyPolicy')}>
+                    Privacy Policy
+                  </Text>
+                  .
+                </Text>
+              </View>
+              {errors.terms && !agreed ? <Text style={styles.consentError}>{errors.terms}</Text> : null}
+            </View>
           ) : null}
           <AppButton
             title={step === STEPS.length - 1 ? (isCommunity ? 'Create page' : 'Create account') : 'Continue'}
@@ -589,13 +609,9 @@ const styles = StyleSheet.create({
   },
   ratingNoteText: { flex: 1, fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.slate600 },
 
-  consentText: {
-    fontFamily: fonts.body,
-    fontSize: 12,
-    color: colors.slate400,
-    textAlign: 'center',
-    marginBottom: spacing.sm,
-    lineHeight: 18,
-  },
+  consent: { marginBottom: spacing.md },
+  consentRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  consentText: { flex: 1, fontFamily: fonts.body, fontSize: 14, color: colors.slate600, lineHeight: 20 },
+  consentError: { fontFamily: fonts.bodyMedium, fontSize: 13, color: colors.red, marginTop: spacing.xs },
   consentLink: { fontFamily: fonts.bodySemiBold, color: colors.blue },
 });

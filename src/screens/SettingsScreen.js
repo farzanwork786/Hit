@@ -120,7 +120,7 @@ export default function SettingsScreen({ navigation }) {
         title: 'Privacy',
         desc: 'Control who can find and contact you.',
         items: [
-          { type: 'segment', icon: 'eye-outline', label: 'Who can see my profile', options: VIS_3, value: p.profileVisibility, onChange: (v) => update('privacy', { profileVisibility: v }), kw: 'profile visibility privacy see' },
+          { type: 'segment', icon: 'eye-outline', label: 'Who can see my profile', desc: "People you've chatted or set up a hit with can still see it, and so can anyone who sees your posts.", options: VIS_3, value: p.profileVisibility, onChange: (v) => update('privacy', { profileVisibility: v }), kw: 'profile visibility privacy see' },
           { type: 'segment', icon: 'people-outline', label: 'Who can see my friends', options: VIS_FRIENDS, value: user.friendsVisibility || 'everyone', onChange: (v) => updateProfile({ friendsVisibility: v }), kw: 'friends list visibility' },
           { type: 'segment', icon: 'people-circle-outline', label: 'Who can see my communities', options: VIS_FRIENDS, value: user.communitiesVisibility || 'everyone', onChange: (v) => updateProfile({ communitiesVisibility: v }), kw: 'communities clubs visibility' },
           { type: 'segment', icon: 'chatbubble-outline', label: 'Who can message me', options: VIS_3, value: p.whoCanMessage, onChange: (v) => update('privacy', { whoCanMessage: v }), kw: 'message dm who' },
@@ -271,6 +271,7 @@ function SettingRow({ item, last, onBackendNotice }) {
         <RowIcon icon={item.icon} />
         <View style={{ flex: 1 }}>
           <Text style={styles.rowLabel}>{item.label}</Text>
+          {item.desc ? <Text style={styles.rowDesc}>{item.desc}</Text> : null}
           <View style={styles.segWrap}>
             {item.options.map((opt) => {
               const active = item.value === opt.key;

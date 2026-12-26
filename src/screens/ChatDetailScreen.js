@@ -204,7 +204,7 @@ export default function ChatDetailScreen({ route, navigation }) {
     const first = firstName(player, 'this player');
     Alert.alert(
       `Block ${first}?`,
-      "They won't be able to see your profile and won't appear in Browse or Requests.",
+      "They can't message you or send you requests, and you won't see each other in Browse or on the Court Board.",
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -601,6 +601,8 @@ const CHAT_REPORT_REASONS = [
   'Spam or self-promotion',
   'Harassment or threats',
   'Fake or impersonation',
+  'Underaged user',
+  'Intimate photo shared without consent',
   'Other',
 ];
 
