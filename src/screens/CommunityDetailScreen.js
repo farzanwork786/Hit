@@ -64,6 +64,12 @@ export default function CommunityDetailScreen({ route, navigation }) {
     return (community.members || []).map((id) => getPlayer(id)).filter(Boolean);
   }, [community]);
 
+  async function sendReport() {
+    const res = await api.reportCommunity({ communityId: community.id, name: community.name });
+    if (res.ok) Alert.alert('Report submitted', "Thanks — we'll review this community.");
+    else Alert.alert('Report not sent', 'Check your connection and try again.');
+  }
+
   async function toggleJoin() {
     const next = !joined;
     setJoined(next);
@@ -237,9 +243,12 @@ export default function CommunityDetailScreen({ route, navigation }) {
               onPress={() => {
                 setMenuOpen(false);
                 Alert.alert(
-                  'Report submitted',
-                  "Thanks — we'll review this community and take action if needed.",
-                  [{ text: 'OK' }]
+                  'Report community?',
+                  `We'll review ${community.name} and take action if needed.`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Report', style: 'destructive', onPress: sendReport },
+                  ]
                 );
               }}
             />

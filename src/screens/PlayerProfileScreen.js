@@ -97,6 +97,7 @@ export default function PlayerProfileScreen({ route, navigation }) {
   // 0 = main options, 1 = pick reason, 2 = submitted
   const [reportStep, setReportStep] = useState(0);
   const [reportReason, setReportReason] = useState(null);
+  const [sendingReport, setSendingReport] = useState(false);
 
   function openMenu() {
     setReportStep(0);
@@ -122,7 +123,11 @@ export default function PlayerProfileScreen({ route, navigation }) {
           text: 'Block',
           style: 'destructive',
           onPress: async () => {
-            await api.blockUser(player.id);
+            const res = await api.blockUser(player.id);
+            if (!res.ok) {
+              Alert.alert('Could not block', 'Check your connection and try again.');
+              return;
+            }
             navigation.goBack();
           },
         },
@@ -142,9 +147,15 @@ export default function PlayerProfileScreen({ route, navigation }) {
     });
   }
 
-  function submitReport() {
-    if (!reportReason) return;
-    api.reportUser({ userId: player.id, reason: reportReason });
+  async function submitReport() {
+    if (!reportReason || sendingReport) return;
+    setSendingReport(true);
+    const res = await api.reportUser({ userId: player.id, reason: reportReason });
+    setSendingReport(false);
+    if (!res.ok) {
+      Alert.alert('Report not sent', 'Check your connection and try again.');
+      return;
+    }
     setReportStep(2);
     setTimeout(closeMenu, 2000);
   }

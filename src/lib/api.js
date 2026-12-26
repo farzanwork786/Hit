@@ -1543,12 +1543,22 @@ export async function cancelHit(id, opts) {
 // ===========================================================================
 // BLOCK  +  REPORT
 // ===========================================================================
+// write() counts a dropped connection as a demo success. Blocks and reports
+// are safety features, so in the live app anything that didn't reach the
+// server is a failure the player gets told about.
+async function writeSafety(live) {
+  const res = await write(live);
+  return isSupabaseConfigured && res.demo ? { ok: false } : res;
+}
+
 export async function blockUser(blockedId) {
   mock.blockPlayer(blockedId); // keep local list in sync for instant UI
-  return write(async () => {
+  const res = await writeSafety(async () => {
     const uid = await currentUid();
     return supabase.from('blocks').upsert({ blocker_id: uid, blocked_id: blockedId }, { onConflict: 'blocker_id,blocked_id' });
   });
+  if (!res.ok) mock.blockedIds.delete(blockedId);
+  return res;
 }
 export async function unblockUser(blockedId) {
   mock.blockedIds.delete(blockedId);
@@ -1595,13 +1605,25 @@ export async function deleteMyAccount() {
 }
 
 export async function reportUser({ userId, reason, details }) {
-  return write(async () => {
+  return writeSafety(async () => {
     const uid = await currentUid();
     return supabase.from('reports').insert({
       reporter_id: uid,
       reported_user_id: userId,
       reason,
       details: details || null,
+    });
+  });
+}
+
+// The reason is what the admin notification shows, so it names the community.
+export async function reportCommunity({ communityId, name }) {
+  return writeSafety(async () => {
+    const uid = await currentUid();
+    return supabase.from('reports').insert({
+      reporter_id: uid,
+      reported_community_id: communityId,
+      reason: `Community "${name}"`,
     });
   });
 }
@@ -1737,6 +1759,7 @@ export default {
   getBlockedIds,
   deleteMyAccount,
   reportUser,
+  reportCommunity,
   getSettings,
   saveSettings,
   touchLastSeen,
