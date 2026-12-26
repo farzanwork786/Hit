@@ -1354,7 +1354,7 @@ update public.profiles p
    and (p.lat is distinct from c.lat or p.lng is distinct from c.lng);
 -- <<< end of 2026-12-12 location mirror
 
--- >>> mirror of migrations/2026-12-26_hidden_profiles_and_kept_reports.sql
+-- >>> mirror of supabase/migrations/2026-12-26_privacy_and_reports.sql
 -- ------------------------------------------------------------
 -- 1. Who can see a profile
 -- ------------------------------------------------------------
@@ -1429,6 +1429,39 @@ alter table public.reports alter column reporter_id drop not null;
 alter table public.reports drop constraint if exists reports_reporter_id_fkey;
 alter table public.reports add constraint reports_reporter_id_fkey
   foreign key (reporter_id) references public.profiles (id) on delete set null;
+
+-- ------------------------------------------------------------
+-- 3. Court Board posts sit at their city's centre
+-- ------------------------------------------------------------
+-- Profile positions are already city centres (2026-12-12), so another player
+-- in the same city supplies the centre. For a city nobody lives in, round to
+-- about 10 km. This also covers app versions that still send GPS.
+create or replace function public.court_posts_sync_location()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  centre record;
+begin
+  if new.lat is not null and new.lng is not null then
+    select p.lat, p.lng into centre
+      from public.profiles p
+     where p.city = new.city and p.lat is not null and p.lng is not null
+     order by p.created_at
+     limit 1;
+    if found then
+      new.lat := centre.lat;
+      new.lng := centre.lng;
+    else
+      new.lat := round(new.lat::numeric, 1)::double precision;
+      new.lng := round(new.lng::numeric, 1)::double precision;
+    end if;
+    new.location := extensions.st_setsrid(extensions.st_makepoint(new.lng, new.lat), 4326)::extensions.geography;
+  end if;
+  return new;
+end; $$;
+revoke all on function public.court_posts_sync_location() from public, anon, authenticated;
+
+-- Runs the trigger above on every existing post.
+update public.court_posts set lat = lat, lng = lng where lat is not null and lng is not null;
 -- <<< end of 2026-12-26 mirror
 
 -- ============================================================

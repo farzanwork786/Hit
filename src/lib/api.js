@@ -929,6 +929,9 @@ export async function getCourtPostsByIds(ids = []) {
 export async function createCourtPost(draft) {
   return write(async () => {
     const uid = await currentUid();
+    // Other players can read a post's position, so it is always the centre of
+    // the city on the post, never where the poster's phone is.
+    const centre = await geocodeLabel(draft.city);
     return supabase
       .from('court_posts')
       .insert({
@@ -936,8 +939,8 @@ export async function createCourtPost(draft) {
         sport: draft.sport,
         court: draft.court,
         city: draft.city,
-        lat: draft.lat ?? null,
-        lng: draft.lng ?? null,
+        lat: centre?.lat ?? null,
+        lng: centre?.lng ?? null,
         when_text: draft.when,
         level: draft.level,
         body: draft.text,

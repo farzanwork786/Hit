@@ -201,12 +201,7 @@ export default function CourtBoardScreen({ navigation }) {
       ...draft,
     };
     setPosts((prev) => [optimistic, ...prev]);
-    const res = await api.createCourtPost({
-      ...draft,
-      sport,
-      lat: activeCoords?.lat ?? null,
-      lng: activeCoords?.lng ?? null,
-    });
+    const res = await api.createCourtPost({ ...draft, sport });
     if (res && res.ok === false) {
       // Roll the optimistic post back so the feed matches reality, and say so
       // rather than letting the post quietly vanish on the next refresh.
