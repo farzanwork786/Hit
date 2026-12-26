@@ -1550,6 +1550,7 @@ export async function cancelHit(id, opts) {
 // are safety features, so in the live app anything that didn't reach the
 // server is a failure the player gets told about.
 async function writeSafety(live) {
+  markReachable(); // always try, even just after another call failed
   const res = await write(live);
   return isSupabaseConfigured && res.demo ? { ok: false } : res;
 }
